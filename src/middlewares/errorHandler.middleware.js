@@ -10,14 +10,21 @@ const { sendError } = require("../utils/apiResponse");
 // eslint-disable-next-line no-unused-vars
 function errorHandler(error, req, res, next) {
   if (error instanceof multer.MulterError) {
-    return sendError(res, { statusCode: 400, message: `Error al subir el archivo: ${error.message}` });
+    const message = error.code === "LIMIT_FILE_SIZE"
+      ? "La imagen supera el tamaño máximo permitido"
+      : "La carga de imágenes no es válida";
+    return sendError(res, { statusCode: 400, message });
+  }
+
+  if (error?.message?.startsWith("Formato de imagen no compatible")) {
+    return sendError(res, { statusCode: 400, message: "Formato de imagen no compatible" });
   }
 
   if (error && error.type === "entity.parse.failed") {
     return sendError(res, { statusCode: 400, message: "El cuerpo de la petición no es un JSON válido" });
   }
 
-  console.error("Error no controlado:", error);
+  console.error("Error no controlado:", { name: error?.name, code: error?.code });
   return sendError(res, { statusCode: 500, message: "Ocurrió un error inesperado en el servidor" });
 }
 

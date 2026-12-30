@@ -60,8 +60,8 @@ async function actualizarColorNombre(id, colorNombre) {
   return resultado.rows[0] || null;
 }
 
-async function actualizarOrden(id, orden) {
-  const resultado = await pool.query(
+async function actualizarOrden(id, orden, clienteDb = pool) {
+  const resultado = await clienteDb.query(
     `UPDATE producto_imagenes SET orden = $1 WHERE id = $2
      RETURNING ${COLUMNAS}`,
     [orden, id]

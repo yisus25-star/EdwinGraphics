@@ -34,32 +34,62 @@ async function obtenerPorIdParaActualizar(id, clienteDb = pool) {
   return resultado.rows[0] || null;
 }
 
-async function obtenerTodos({ estado, limit, offset }) {
+function filtrosListado({ estado, desde, hasta, q }) {
   const condiciones = [];
   const valores = [];
   if (estado) {
     valores.push(estado);
     condiciones.push(`estado = $${valores.length}`);
   }
-  const clausula = condiciones.length ? `WHERE ${condiciones.join(" AND ")}` : "";
+  if (desde) { valores.push(desde); condiciones.push(`p.fecha >= $${valores.length}::date`); }
+  if (hasta) { valores.push(hasta); condiciones.push(`p.fecha < ($${valores.length}::date + INTERVAL '1 day')`); }
+  if (q) {
+    valores.push(`%${q}%`);
+    const p = `$${valores.length}`;
+    condiciones.push(`(CAST(p.id AS TEXT) ILIKE ${p} OR c.nombre ILIKE ${p} OR c.apellido ILIKE ${p} OR c.correo ILIKE ${p})`);
+  }
+  return { condiciones, valores };
+}
+
+async function obtenerTodos({ estado, desde, hasta, q, limit, offset }) {
+  const { condiciones, valores } = filtrosListado({ estado, desde, hasta, q });
+  const clausula = condiciones.length ? `WHERE ${condiciones.map(c => c.replace(/\bestado\b/g, "p.estado")).join(" AND ")}` : "";
   const consulta = `
-    SELECT ${COLUMNAS} FROM pedidos ${clausula}
-    ORDER BY fecha DESC
+    SELECT p.id, p.cliente_id, p.direccion_id, p.fecha, p.estado, p.subtotal, p.envio, p.total,
+      p.metodo_pago, p.wompi_reference, p.wompi_transaction_id, p.payment_method_type,
+      p.payment_updated_at, p.payment_status, p.stock_reserva_activa, p.stock_reserva_expira_en,
+      p.observaciones, c.nombre AS cliente_nombre, c.apellido AS cliente_apellido,
+      c.correo AS cliente_correo, c.telefono AS cliente_telefono
+    FROM pedidos p
+    LEFT JOIN clientes c ON c.id = p.cliente_id
+    ${clausula}
+    ORDER BY p.fecha DESC
     LIMIT $${valores.length + 1} OFFSET $${valores.length + 2}
   `;
   const resultado = await pool.query(consulta, [...valores, limit, offset]);
   return resultado.rows;
 }
 
-async function contarTodos({ estado }) {
-  const condiciones = [];
-  const valores = [];
-  if (estado) {
-    valores.push(estado);
-    condiciones.push(`estado = $${valores.length}`);
-  }
-  const clausula = condiciones.length ? `WHERE ${condiciones.join(" AND ")}` : "";
-  const resultado = await pool.query(`SELECT COUNT(*)::int AS total FROM pedidos ${clausula}`, valores);
+async function obtenerDetalleAdministrativo(id) {
+  const resultado = await pool.query(
+    `SELECT p.id, p.cliente_id, p.direccion_id, p.fecha, p.estado, p.subtotal, p.envio, p.total,
+      p.metodo_pago, p.wompi_reference, p.wompi_transaction_id, p.payment_method_type,
+      p.payment_updated_at, p.payment_status, p.stock_reserva_activa, p.stock_reserva_expira_en,
+      p.observaciones, c.nombre AS cliente_nombre, c.apellido AS cliente_apellido,
+      c.correo AS cliente_correo, c.telefono AS cliente_telefono, d.departamento, d.ciudad,
+      d.direccion, d.referencia
+     FROM pedidos p
+     LEFT JOIN clientes c ON c.id = p.cliente_id
+     LEFT JOIN direcciones d ON d.id = p.direccion_id
+     WHERE p.id = $1`, [id]
+  );
+  return resultado.rows[0] || null;
+}
+
+async function contarTodos({ estado, desde, hasta, q }) {
+  const { condiciones, valores } = filtrosListado({ estado, desde, hasta, q });
+  const clausula = condiciones.length ? `WHERE ${condiciones.map(c => c.replace(/\bestado\b/g, "p.estado")).join(" AND ")}` : "";
+  const resultado = await pool.query(`SELECT COUNT(*)::int AS total FROM pedidos p LEFT JOIN clientes c ON c.id = p.cliente_id ${clausula}`, valores);
   return resultado.rows[0].total;
 }
 
@@ -134,6 +164,7 @@ module.exports = {
   obtenerPorId,
   obtenerPorIdParaActualizar,
   obtenerTodos,
+  obtenerDetalleAdministrativo,
   contarTodos,
   actualizarEstado,
   actualizarCampos,

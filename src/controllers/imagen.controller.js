@@ -42,6 +42,13 @@ async function actualizarOrden(req, res) {
   }
 }
 
+async function reordenar(req, res) {
+  try {
+    const imagenes = await imagenService.reordenarProducto(req.params.productoId, req.body.ids);
+    return sendSuccess(res, { message: "Orden de imágenes actualizado correctamente", data: imagenes });
+  } catch (error) { return handleControllerError(res, error); }
+}
+
 async function marcarComoPrincipal(req, res) {
   try {
     const imagen = await imagenService.marcarComoPrincipal(req.params.id);
@@ -68,6 +75,7 @@ module.exports = {
   subir,
   actualizarColorNombre,
   actualizarOrden,
+  reordenar,
   marcarComoPrincipal,
   eliminar,
 };

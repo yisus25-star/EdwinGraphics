@@ -269,6 +269,8 @@
 
     const API_BASE_URL = (document.querySelector('meta[name="api-base-url"]')?.content || 'http://localhost:3000').replace(/\/+$/, '');
     const TOKEN_KEY = 'edwingraphics_admin_token';
+    let csrfToken = null;
+    let adminAuthenticated = false;
     let products = [];
     let categories = [];
     let orders = [];
@@ -287,18 +289,29 @@
 
     async function apiRequest(path, options = {}) {
       const headers = new Headers(options.headers || {});
-      const token = sessionStorage.getItem(TOKEN_KEY);
-      if (token) headers.set('Authorization', 'Bearer ' + token);
+      const method = String(options.method || 'GET').toUpperCase();
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        if (!csrfToken) await fetchCsrfToken();
+        headers.set('X-CSRF-Token', csrfToken);
+      }
       if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
-      const response = await fetch(API_BASE_URL + path, { ...options, headers });
+      const response = await fetch(API_BASE_URL + path, { ...options, method, headers, credentials: 'include' });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.success === false) {
         if (response.status === 401 || response.status === 403) {
           sessionStorage.removeItem(TOKEN_KEY);
+          adminAuthenticated = false;
         }
         throw new Error(payload.message || 'No fue posible completar la solicitud.');
       }
       return payload.data;
+    }
+
+    async function fetchCsrfToken() {
+      const response = await fetch(API_BASE_URL + '/auth/csrf', { credentials: 'include', cache: 'no-store' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.data?.token) throw new Error('No fue posible preparar la sesión segura. Recarga la página.');
+      csrfToken = payload.data.token;
     }
 
     function escapeHtml(value) {
@@ -491,16 +504,18 @@
       if (document.getElementById('productsGrid')) loadStorefront();
       const adminLoginView = document.getElementById('adminLoginView');
       const adminDashboardView = document.getElementById('adminDashboardView');
-      if (sessionStorage.getItem(TOKEN_KEY) && adminLoginView && adminDashboardView) {
-        adminLoginView.style.display = 'none';
-        adminDashboardView.style.display = 'flex';
-        Promise.all([loadCategories(), loadProducts(), loadOrders(), loadFinancialBalance()])
-          .catch(() => {
-            sessionStorage.removeItem(TOKEN_KEY);
-            adminLoginView.style.display = 'block';
-            adminDashboardView.style.display = 'none';
-          });
-      }
+      sessionStorage.removeItem(TOKEN_KEY);
+      if (adminLoginView && adminDashboardView) apiRequest('/auth/session')
+        .then(() => {
+          adminAuthenticated = true;
+          adminLoginView.style.display = 'none';
+          adminDashboardView.style.display = 'flex';
+          return Promise.all([loadCategories(), loadProducts(), loadOrders(), loadFinancialBalance()]);
+        })
+        .catch(() => {
+          adminLoginView.style.display = 'block';
+          adminDashboardView.style.display = 'none';
+        });
     });
 
     function initColombiaSelects() {
@@ -859,18 +874,24 @@
       if (submitButton) { submitButton.disabled = true; submitButton.textContent = 'Creando pedido…'; }
       try {
         const pendingOrderId = sessionStorage.getItem('edwingraphics_pending_order');
+        const pendingCheckoutToken = sessionStorage.getItem('edwingraphics_pending_checkout_token');
         let order;
-        if (pendingOrderId) {
+        if (pendingOrderId && pendingCheckoutToken) {
           createdOrderId = Number(pendingOrderId);
-          order = { id: createdOrderId };
+          order = { id: createdOrderId, checkoutToken: pendingCheckoutToken };
         } else {
+          sessionStorage.removeItem('edwingraphics_pending_order');
+          sessionStorage.removeItem('edwingraphics_pending_checkout_token');
           order = await apiRequest('/pedidos', { method: 'POST', body: JSON.stringify(payload) });
+          if (!order.checkoutToken) throw new Error('No fue posible proteger el acceso al pago. Intenta de nuevo.');
           createdOrderId = order.id;
           sessionStorage.setItem('edwingraphics_pending_order', String(order.id));
+          sessionStorage.setItem('edwingraphics_pending_checkout_token', order.checkoutToken);
         }
-        const checkout = await apiRequest('/pedidos/' + order.id + '/checkout', { method: 'POST', body: JSON.stringify({}) });
+        const checkout = await apiRequest('/pedidos/' + order.id + '/checkout', { method: 'POST', body: JSON.stringify({ checkout_token: order.checkoutToken }) });
         if (!checkout.checkoutUrl) throw new Error('El pedido se creó, pero la pasarela no devolvió un enlace de pago. Contacta soporte con el pedido #' + order.id + '.');
         sessionStorage.removeItem('edwingraphics_pending_order');
+        sessionStorage.removeItem('edwingraphics_pending_checkout_token');
         cart = [];
         updateCart();
         closeSysModals();
@@ -879,6 +900,7 @@
       } catch (error) {
         if (createdOrderId && /reserva.*expir|reserva de stock.*expir/i.test(error.message)) {
           sessionStorage.removeItem('edwingraphics_pending_order');
+          sessionStorage.removeItem('edwingraphics_pending_checkout_token');
           showToast('La reserva del pedido #' + createdOrderId + ' expiró. Vuelve a intentar para crear un pedido nuevo.', 'fa-triangle-exclamation');
         } else {
           showToast((createdOrderId ? 'Pedido #' + createdOrderId + ' guardado. Pulsa de nuevo para reintentar el pago sin duplicarlo: ' : '') + error.message, 'fa-triangle-exclamation');
@@ -898,13 +920,14 @@
       const password = document.getElementById('adminPass').value;
       try {
         const data = await apiRequest('/auth/login', { method: 'POST', body: JSON.stringify({ correo, password }) });
-        if (!data.token) throw new Error('El backend no devolvió un token de administrador.');
-        sessionStorage.setItem(TOKEN_KEY, data.token);
+        if (!data.admin) throw new Error('El servidor no confirmó la sesión administrativa.');
+        adminAuthenticated = true;
         document.getElementById('adminLoginView').style.display = 'none';
         document.getElementById('adminDashboardView').style.display = 'flex';
         await Promise.all([loadCategories(), loadProducts(), loadOrders(), loadFinancialBalance()]);
         showToast('Sesión administrativa iniciada');
       } catch (error) {
+        adminAuthenticated = false;
         sessionStorage.removeItem(TOKEN_KEY);
         showToast(error.message, 'fa-triangle-exclamation');
       }
@@ -937,7 +960,7 @@
     async function renderAdminList() {
       const list = document.getElementById('adminProdList');
       if (!list) return;
-      if (!sessionStorage.getItem(TOKEN_KEY)) {
+      if (!adminAuthenticated) {
         list.innerHTML = '<p>Inicia sesión para gestionar productos.</p>';
         return;
       }
@@ -1012,7 +1035,7 @@
       if (!nombre || !descripcion || !categoria_id || !Number.isFinite(precio) || precio <= 0 || !Number.isInteger(stock) || stock < 0) {
         return showToast('Completa nombre, descripción, precio, categoría y stock.', 'fa-triangle-exclamation');
       }
-      if (!sessionStorage.getItem(TOKEN_KEY)) return showToast('Inicia sesión como administrador.', 'fa-triangle-exclamation');
+      if (!adminAuthenticated) return showToast('Inicia sesión como administrador.', 'fa-triangle-exclamation');
       if (files.length > 10) return showToast('Puedes subir máximo 10 imágenes por producto.', 'fa-triangle-exclamation');
       let createdProductId = null;
       const button = document.querySelector('button[onclick="addNewProduct()"]');
@@ -1293,7 +1316,9 @@
       }
     }
 
-    function logoutAdmin() {
+    async function logoutAdmin() {
+      try { await apiRequest('/auth/logout', { method: 'POST', body: '{}' }); } catch (_) { /* Clear the UI even if the server session already expired. */ }
+      adminAuthenticated = false;
       sessionStorage.removeItem(TOKEN_KEY);
       document.getElementById('adminLoginView').style.display = 'block';
       document.getElementById('adminDashboardView').style.display = 'none';
@@ -1311,4 +1336,3 @@
       document.querySelectorAll('.modal-backdrop').forEach(m => m.classList.remove('active'));
       if (!document.getElementById('customPriceModal')?.classList.contains('active')) document.body.classList.remove('modal-open');
     }
-  

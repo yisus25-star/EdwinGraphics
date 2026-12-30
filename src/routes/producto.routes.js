@@ -24,6 +24,21 @@ const {
 
 const router = express.Router();
 
+router.put(
+  "/:productoId/imagenes/orden",
+  authMiddleware,
+  adminMiddleware,
+  reglasProductoId,
+  validateRequest,
+  (req, res, next) => {
+    if (!Array.isArray(req.body.ids) || req.body.ids.length > 15 || req.body.ids.some(id => !Number.isInteger(Number(id)) || Number(id) < 1)) {
+      return res.status(400).json({ success: false, message: "La lista de imágenes no es válida" });
+    }
+    return next();
+  },
+  imagenController.reordenar
+);
+
 // ==========================
 // Productos (públicos)
 // ==========================

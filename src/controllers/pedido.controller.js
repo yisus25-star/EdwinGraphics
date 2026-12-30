@@ -33,6 +33,13 @@ async function obtenerPorId(req, res) {
   }
 }
 
+async function obtenerDetalleAdministrativo(req, res) {
+  try {
+    const pedido = await pedidoService.obtenerDetalleAdministrativo(req.params.id);
+    return sendSuccess(res, { message: "Detalle administrativo obtenido correctamente", data: pedido });
+  } catch (error) { return handleControllerError(res, error); }
+}
+
 async function actualizar(req, res) {
   try {
     const pedido = await pedidoService.actualizar(req.params.id, req.body);
@@ -69,7 +76,7 @@ async function obtenerBalance(req, res) {
 
 async function crearCheckout(req, res) {
   try {
-    const checkout = await pedidoService.crearCheckout(req.params.id);
+    const checkout = await pedidoService.crearCheckout(req.params.id, req.body.checkout_token);
     return sendSuccess(res, {
       statusCode: 201,
       message: "Checkout de pago generado correctamente",
@@ -84,6 +91,7 @@ module.exports = {
   crear,
   obtenerTodos,
   obtenerPorId,
+  obtenerDetalleAdministrativo,
   actualizar,
   cambiarEstado,
   cancelar,

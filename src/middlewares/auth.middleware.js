@@ -1,24 +1,23 @@
 const jwt = require("jsonwebtoken");
 const envConfig = require("../config/env");
 const { sendError } = require("../utils/apiResponse");
+const { readAdminToken } = require("../security/authCookies");
 
 /**
- * Verifica que la petición incluya un token JWT válido en el header
- * Authorization: Bearer <token>. Si es válido, adjunta el payload
- * decodificado en req.admin para que los siguientes middlewares o
- * controllers puedan usarlo.
+ * Verifica el JWT de la cookie HttpOnly y adjunta sus claims a req.admin.
  */
 function verificarToken(req, res, next) {
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+  const token = readAdminToken(req);
+  if (!token) {
     return sendError(res, { statusCode: 401, message: "Token de autenticación no proporcionado" });
   }
 
-  const token = authHeader.split(" ")[1];
-
   try {
-    const payload = jwt.verify(token, envConfig.jwt.secret);
+    const payload = jwt.verify(token, envConfig.jwt.secret, {
+      algorithms: ["HS256"],
+      issuer: "edwingraphics",
+      audience: "admin",
+    });
     req.admin = payload;
     return next();
   } catch (error) {

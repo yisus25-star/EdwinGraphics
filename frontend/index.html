@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
   <meta name="theme-color" content="#090a0d" />
   <meta name="description" content="Personaliza tu motocicleta con calcomanías, kits gráficos y diseños exclusivos EdwinGraphics. Explora nuestro catálogo y encuentra tu estilo." />
   <title>EdwinGraphics | Calcomanías y personalización para motos</title>
@@ -36,7 +37,6 @@
         <button class="sign-in-btn home-cart-button" type="button" onclick="openSysModal('cartModal')" aria-label="Abrir carrito">
           <i class="fa-solid fa-cart-shopping"></i><span id="cartCount">0</span>
         </button>
-        <a class="sign-in-btn home-admin-link" href="admin.html">Admin</a>
       </div>
     </header>
   </div>
@@ -60,9 +60,7 @@
       </div>
       <div class="home-hero-visual">
         <div class="home-hero-slides" id="homeHeroSlides">
-          <div class="home-hero-slide is-active home-hero-fallback">
-            <img src="assets/images/hero-moto.jpg" alt="Motocicleta con diseño gráfico personalizado" />
-          </div>
+          <div class="home-hero-slide is-active home-hero-fallback" aria-hidden="true"></div>
         </div>
         <div class="home-hero-image-shade"></div>
         <div class="home-hero-caption"><span class="home-live-dot"></span><span id="homeHeroCaption">Encuentra los gráficos para tu moto</span></div>
@@ -78,8 +76,19 @@
     <section class="home-benefits" aria-label="Beneficios de comprar en EdwinGraphics">
       <article class="home-benefit"><span class="home-benefit-icon"><i class="fa-solid fa-medal"></i></span><div><strong>Diseños que destacan</strong><small>Personalidad para tu motocicleta</small></div></article>
       <article class="home-benefit"><span class="home-benefit-icon"><i class="fa-solid fa-box"></i></span><div><strong>Opciones de envío</strong><small>Consulta la entrega para tu ciudad</small></div></article>
-      <article class="home-benefit"><span class="home-benefit-icon"><i class="fa-solid fa-lock"></i></span><div><strong>Pago seguro con Wompi</strong><small>Compra online cuando esté habilitado</small></div></article>
+      <article class="home-benefit"><span class="home-benefit-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></span><div><strong>Asesoría personalizada</strong><small>Te ayudamos a elegir tu diseño</small></div></article>
       <article class="home-benefit"><span class="home-benefit-icon"><i class="fa-brands fa-whatsapp"></i></span><div><strong>Atención directa</strong><small>Resolvemos tus dudas por WhatsApp</small></div></article>
+    </section>
+
+    <section class="home-spotlight" id="homeSpotlight" aria-labelledby="homeSpotlightTitle" hidden>
+      <div class="home-spotlight-intro">
+        <span class="home-section-kicker">HECHOS PARA VERSE EN LA CALLE</span>
+        <h2 id="homeSpotlightTitle">Diseños que le dan<br /><em>otra presencia</em> a tu moto.</h2>
+        <p>Una selección de nuestro catálogo para que encuentres el gráfico que va contigo.</p>
+        <a class="home-button home-button-outline" href="catalogo.html">Ver todos los diseños <i class="fa-solid fa-arrow-right"></i></a>
+        <span class="home-spotlight-note"><i class="fa-solid fa-sparkles"></i> Explora los diseños disponibles</span>
+      </div>
+      <div class="home-spotlight-grid" id="homeSpotlightGrid" aria-live="polite"></div>
     </section>
 
     <section class="home-section home-categories" id="categorias">

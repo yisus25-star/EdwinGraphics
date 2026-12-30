@@ -45,8 +45,13 @@ for (const page of ["index.html", "catalogo.html", "admin.html"]) {
   const pagePath = path.join(frontendDir, page);
   if (!fs.existsSync(pagePath)) throw new Error("Falta la página frontend/" + page);
   const html = fs.readFileSync(pagePath, "utf8");
-  if (!html.includes('assets/css/store.css')) throw new Error(page + " no enlaza el CSS compartido");
-  if (!html.includes('assets/js/store.js')) throw new Error(page + " no enlaza el JavaScript compartido");
+  if (page === "admin.html") {
+    if (!html.includes('assets/css/admin.css')) throw new Error("admin.html no enlaza su CSS administrativo");
+    if (!html.includes('assets/js/admin.js')) throw new Error("admin.html no enlaza su JavaScript administrativo");
+  } else {
+    if (!html.includes('assets/css/store.css')) throw new Error(page + " no enlaza el CSS compartido");
+    if (!html.includes('assets/js/store.js')) throw new Error(page + " no enlaza el JavaScript compartido");
+  }
 }
 const migrationDir = path.join(root, "database", "migrations");
 if (!fs.existsSync(migrationDir)) throw new Error("No existe database/migrations");

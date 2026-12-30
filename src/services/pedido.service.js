@@ -11,6 +11,8 @@ const { ESTADOS_VALIDOS } = require("../validators/pedido.validator");
 const envConfig = require("../config/env");
 const wompiService = require("./wompi.service");
 const pool = require("../config/db");
+const { transitionError } = require("../domain/orderState");
+const { crearTokenCheckout, verificarTokenCheckout } = require("../security/orderCheckoutToken");
 
 const ESTADOS_NO_CANCELABLES = ["Entregado", "Cancelado"];
 
@@ -105,22 +107,38 @@ async function crear(datosPedido) {
     return nuevoPedido;
   });
 
-  return obtenerPorId(pedidoCreado.id);
+  return {
+    id: pedidoCreado.id,
+    total: pedidoCreado.total,
+    estado: pedidoCreado.estado,
+    checkoutToken: crearTokenCheckout(pedidoCreado.id, pedidoCreado.cliente_id, envConfig.security.checkoutTokenSecret),
+  };
 }
 
 async function listar(query) {
   await liberarReservasExpiradas();
   const { page, limit, offset } = getPagination(query);
   const estado = query.estado && ESTADOS_VALIDOS.includes(query.estado) ? query.estado : undefined;
+  const fechaValida = value => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)));
+  if (!fechaValida(query.desde) || !fechaValida(query.hasta)) throw ApiError.badRequest("El rango de fechas no es válido");
+  if (query.desde && query.hasta && query.desde > query.hasta) throw ApiError.badRequest("La fecha inicial no puede ser posterior a la fecha final");
+  const filtros = { estado, desde: query.desde || undefined, hasta: query.hasta || undefined, q: query.q ? String(query.q).trim().slice(0, 120) : undefined };
   const [pedidos, total] = await Promise.all([
-    pedidoRepository.obtenerTodos({ estado, limit, offset }),
-    pedidoRepository.contarTodos({ estado }),
+    pedidoRepository.obtenerTodos({ ...filtros, limit, offset }),
+    pedidoRepository.contarTodos(filtros),
   ]);
   return { pedidos, meta: buildPaginationMeta({ page, limit, total }) };
 }
 
 async function obtenerPorId(id) {
   const pedido = await pedidoRepository.obtenerPorId(id);
+  if (!pedido) throw ApiError.notFound("Pedido no encontrado");
+  const detalle = await detallePedidoRepository.obtenerPorPedido(id);
+  return { ...pedido, detalle };
+}
+
+async function obtenerDetalleAdministrativo(id) {
+  const pedido = await pedidoRepository.obtenerDetalleAdministrativo(id);
   if (!pedido) throw ApiError.notFound("Pedido no encontrado");
   const detalle = await detallePedidoRepository.obtenerPorPedido(id);
   return { ...pedido, detalle };
@@ -148,11 +166,13 @@ async function obtenerPorIdSinDetalle(id) {
 }
 
 async function cambiarEstado(id, nuevoEstado) {
-  const pedido = await obtenerPorIdSinDetalle(id);
-  if (ESTADOS_NO_CANCELABLES.includes(pedido.estado) && nuevoEstado !== pedido.estado) {
-    throw ApiError.conflict(`No se puede cambiar el estado de un pedido que ya está "${pedido.estado}"`);
-  }
-  await pedidoRepository.actualizarEstado(id, nuevoEstado);
+  await withTransaction(async (client) => {
+    const pedido = await pedidoRepository.obtenerPorIdParaActualizar(id, client);
+    if (!pedido) throw ApiError.notFound("Pedido no encontrado");
+    const errorTransicion = transitionError({ current: pedido.estado, paymentStatus: pedido.payment_status, next: nuevoEstado });
+    if (errorTransicion) throw ApiError.conflict(errorTransicion);
+    await pedidoRepository.actualizarEstado(id, nuevoEstado, client);
+  });
   return obtenerPorId(id);
 }
 
@@ -225,9 +245,12 @@ async function obtenerBalance(query = {}) {
   };
 }
 
-async function crearCheckout(id) {
+async function crearCheckout(id, checkoutToken) {
   await liberarReservasExpiradas();
   const pedido = await obtenerPorIdSinDetalle(id);
+  if (!verificarTokenCheckout(id, pedido.cliente_id, envConfig.security.checkoutTokenSecret, checkoutToken)) {
+    throw ApiError.notFound("Pedido no encontrado");
+  }
 
   if (ESTADOS_NO_CANCELABLES.includes(pedido.estado)) {
     throw ApiError.conflict(`No se puede iniciar el pago de un pedido "${pedido.estado}"`);
@@ -301,6 +324,7 @@ module.exports = {
   crear,
   listar,
   obtenerPorId,
+  obtenerDetalleAdministrativo,
   actualizar,
   cambiarEstado,
   cancelar,

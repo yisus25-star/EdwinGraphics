@@ -11,7 +11,7 @@ function handleControllerError(res, error) {
     return sendError(res, { statusCode: error.statusCode, message: error.message });
   }
 
-  console.error("Error inesperado:", error);
+  console.error("Error inesperado:", { name: error?.name, code: error?.code });
   return sendError(res, {
     statusCode: 500,
     message: "Ocurrió un error inesperado. Intenta nuevamente más tarde.",

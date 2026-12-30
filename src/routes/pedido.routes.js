@@ -17,17 +17,23 @@ const router = express.Router();
 // Creación pública: el cliente compra sin necesidad de autenticarse.
 router.post("/", reglasCrearPedido, validateRequest, pedidoController.crear);
 
-// Consulta pública por id: permite hacer seguimiento del pedido con
-// el número recibido tras la compra (los clientes no tienen sesión).
+// Los detalles de pedidos contienen datos personales; solo el administrador puede consultarlos.
+router.get("/admin/:id", authMiddleware, adminMiddleware, reglasIdPedido, validateRequest, pedidoController.obtenerDetalleAdministrativo);
 router.get("/balance", authMiddleware, adminMiddleware, pedidoController.obtenerBalance);
-router.get("/:id", reglasIdPedido, validateRequest, pedidoController.obtenerPorId);
+router.get("/:id", authMiddleware, adminMiddleware, reglasIdPedido, validateRequest, pedidoController.obtenerPorId);
 
-// Genera (o reutiliza) el enlace de pago de Shopify para el pedido.
+// Genera (o reutiliza) el enlace de pago de Wompi para el pedido.
 // Es pública porque el cliente todavía no tiene sesión cuando paga.
 router.post(
   "/:id/checkout",
   reglasIdPedido,
   validateRequest,
+  (req, res, next) => {
+    if (typeof req.body?.checkout_token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(req.body.checkout_token)) {
+      return res.status(400).json({ success: false, message: "El acceso seguro del pedido no es válido" });
+    }
+    return next();
+  },
   pedidoController.crearCheckout
 );
 

@@ -66,6 +66,35 @@
         '<span class="home-category-card-content"><strong>' + escapeHtml(category.nombre) + '</strong><i class="fa-solid fa-arrow-right"></i></span></a>';
     }).join('');
   }
+  function renderSpotlight(products) {
+    const section = $('#homeSpotlight');
+    const grid = $('#homeSpotlightGrid');
+    if (!section || !grid) return;
+    const seen = new Set();
+    const featured = products.filter(product => {
+      const image = product.imagen_principal_large || product.imagen_principal || product.img;
+      if (!image || seen.has(image)) return false;
+      seen.add(image);
+      return true;
+    }).slice(0, 3);
+    if (!featured.length) return;
+    grid.innerHTML = featured.map((product, index) => {
+      const name = product.nombre || product.name || 'Diseño EdwinGraphics';
+      const image = imageUrl(product.imagen_principal_large || product.imagen_principal || product.img);
+      const search = new URLSearchParams({q: name}).toString();
+      return '<a class="home-spotlight-card" href="catalogo.html?' + search + '" aria-label="Explorar ' + escapeHtml(name) + '">' +
+        '<img src="' + escapeHtml(image) + '" alt="' + escapeHtml(name) + '" loading="lazy">' +
+        '<span class="home-spotlight-card-copy"><span><small>' + (index === 0 ? 'DISEÑO DESTACADO' : escapeHtml(product.categoria_nombre || 'CATÁLOGO')) + '</small><strong>' + escapeHtml(name) + '</strong></span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></span></a>';
+    }).join('');
+    grid.dataset.count = String(featured.length);
+    grid.querySelectorAll('img').forEach(image => image.addEventListener('error', () => {
+      image.closest('.home-spotlight-card')?.remove();
+      const remaining = grid.querySelectorAll('.home-spotlight-card').length;
+      grid.dataset.count = String(remaining);
+      if (!remaining) section.hidden = true;
+    }, {once: true}));
+    section.hidden = false;
+  }
   function renderFeatured(products) {
     const grid = $('#homeFeaturedGrid');
     if (!grid) return;
@@ -93,6 +122,7 @@
       const allProducts = rowsFrom(productData);
       const heroProducts = best.length ? best : allProducts;
       setupHero(heroProducts);
+      renderSpotlight(heroProducts);
       renderCategories(categories, allProducts);
       renderFeatured(best.length ? best : allProducts);
     } catch (error) {

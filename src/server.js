@@ -48,10 +48,7 @@ async function iniciarServidor() {
       INTERVALO_LIMPIEZA_RESERVAS_MS
     );
   } catch (error) {
-    console.error(
-      "Error iniciando servidor:",
-      error
-    );
+    console.error("Error iniciando servidor:", { name: error?.name, code: error?.code });
 
     process.exit(1);
   }

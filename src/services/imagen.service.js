@@ -33,9 +33,9 @@ function construirRutasImagen(productoId, archivo) {
   const base = crypto.randomBytes(8).toString("hex");
   return {
     carpeta: path.join(process.cwd(), carpetaRelativa),
-    originalPath: path.join(process.cwd(), envConfig.uploads.dir, archivo.filename),
+    originalPath: path.join(process.cwd(), envConfig.uploads.dir, ".staging", archivo.filename),
     urls: {
-      original: `${envConfig.uploads.baseUrl}/${archivo.filename}`,
+      original: `${carpetaUrl}/${base}-large.webp`,
       thumbnail: `${carpetaUrl}/${base}-thumb.webp`,
       medium: `${carpetaUrl}/${base}-medium.webp`,
       large: `${carpetaUrl}/${base}-large.webp`,
@@ -53,18 +53,19 @@ async function optimizarImagen(productoId, archivo) {
   await fs.mkdir(rutas.carpeta, { recursive: true });
 
   try {
-    const metadata = await sharp(rutas.originalPath).metadata();
+    const metadata = await sharp(rutas.originalPath, { limitInputPixels: 40000000 }).metadata();
 
     await Promise.all([
-      sharp(rutas.originalPath).rotate().resize({ width: TAMANOS.thumbnail, withoutEnlargement: true }).webp({ quality: 78 }).toFile(rutas.paths.thumbnail),
-      sharp(rutas.originalPath).rotate().resize({ width: TAMANOS.medium, withoutEnlargement: true }).webp({ quality: 82 }).toFile(rutas.paths.medium),
-      sharp(rutas.originalPath).rotate().resize({ width: TAMANOS.large, withoutEnlargement: true }).webp({ quality: 85 }).toFile(rutas.paths.large),
+      sharp(rutas.originalPath, { limitInputPixels: 40000000 }).rotate().resize({ width: TAMANOS.thumbnail, withoutEnlargement: true }).webp({ quality: 78 }).toFile(rutas.paths.thumbnail),
+      sharp(rutas.originalPath, { limitInputPixels: 40000000 }).rotate().resize({ width: TAMANOS.medium, withoutEnlargement: true }).webp({ quality: 82 }).toFile(rutas.paths.medium),
+      sharp(rutas.originalPath, { limitInputPixels: 40000000 }).rotate().resize({ width: TAMANOS.large, withoutEnlargement: true }).webp({ quality: 85 }).toFile(rutas.paths.large),
     ]);
 
     const stat = await fs.stat(rutas.originalPath);
+    await fs.unlink(rutas.originalPath);
     return {
       ...rutas,
-      mimeType: metadata.format ? `image/${metadata.format}` : archivo.mimetype,
+      mimeType: "image/webp",
       ancho: metadata.width || null,
       alto: metadata.height || null,
       tamanoBytes: stat.size,
@@ -86,26 +87,24 @@ async function subirImagenes(productoId, archivos, nombresColores = []) {
   }
   if (!Array.isArray(nombresColores)) nombresColores = [];
   nombresColores = nombresColores.map((nombre) => String(nombre || "").trim().slice(0, 60));
-  await asegurarProductoExiste(productoId);
-
-  if (!archivos || archivos.length === 0) {
-    throw ApiError.badRequest("Debes adjuntar al menos una imagen");
-  }
-
-  const totalExistente = await imagenRepository.contarPorProducto(productoId);
-  if (totalExistente + archivos.length > MAX_IMAGENES_POR_PRODUCTO) {
-    throw ApiError.badRequest(
-      `Un producto admite máximo ${MAX_IMAGENES_POR_PRODUCTO} imágenes (tiene ${totalExistente} y se intentaron agregar ${archivos.length})`
-    );
-  }
-
-  const yaTienePrincipal = await imagenRepository.existePrincipalParaProducto(productoId);
+  const archivosSubidos = Array.isArray(archivos) ? archivos : [];
   const procesadas = [];
 
   try {
-    for (let indice = 0; indice < archivos.length; indice += 1) {
+    await asegurarProductoExiste(productoId);
+    if (archivosSubidos.length === 0) throw ApiError.badRequest("Debes adjuntar al menos una imagen");
+
+    const totalExistente = await imagenRepository.contarPorProducto(productoId);
+    if (totalExistente + archivosSubidos.length > MAX_IMAGENES_POR_PRODUCTO) {
+      throw ApiError.badRequest(
+        `Un producto admite máximo ${MAX_IMAGENES_POR_PRODUCTO} imágenes (tiene ${totalExistente} y se intentaron agregar ${archivosSubidos.length})`
+      );
+    }
+
+    const yaTienePrincipal = await imagenRepository.existePrincipalParaProducto(productoId);
+    for (let indice = 0; indice < archivosSubidos.length; indice += 1) {
       // eslint-disable-next-line no-await-in-loop
-      const imagen = await optimizarImagen(productoId, archivos[indice]);
+      const imagen = await optimizarImagen(productoId, archivosSubidos[indice]);
       procesadas.push(imagen);
     }
 
@@ -132,14 +131,14 @@ async function subirImagenes(productoId, archivos, nombresColores = []) {
 
     return imagenesCreadas;
   } catch (error) {
-    await Promise.allSettled(
-      procesadas.flatMap((imagen) => [
-        fs.unlink(imagen.originalPath),
+    await Promise.allSettled([
+      ...archivosSubidos.map((archivo) => fs.unlink(archivo.path)),
+      ...procesadas.flatMap((imagen) => [
         fs.unlink(imagen.paths.thumbnail),
         fs.unlink(imagen.paths.medium),
         fs.unlink(imagen.paths.large),
-      ])
-    );
+      ]),
+    ]);
     throw error;
   }
 }
@@ -154,6 +153,27 @@ async function actualizarOrden(id, orden) {
   const imagen = await imagenRepository.obtenerPorId(id);
   if (!imagen) throw ApiError.notFound("Imagen no encontrada");
   return imagenRepository.actualizarOrden(id, orden);
+}
+
+async function reordenarProducto(productoId, ids) {
+  await asegurarProductoExiste(productoId);
+  if (!Array.isArray(ids) || ids.some(id => !Number.isInteger(Number(id)))) {
+    throw ApiError.badRequest("La lista de imágenes no es válida");
+  }
+  const actuales = await imagenRepository.obtenerPorProducto(productoId);
+  const idsActuales = actuales.map(image => Number(image.id)).sort((a, b) => a - b);
+  const idsRecibidos = ids.map(Number);
+  if (idsRecibidos.length !== idsActuales.length || new Set(idsRecibidos).size !== idsRecibidos.length ||
+      [...idsRecibidos].sort((a, b) => a - b).some((id, index) => id !== idsActuales[index])) {
+    throw ApiError.badRequest("La lista debe incluir una sola vez cada imagen del producto");
+  }
+  await withTransaction(async client => {
+    for (const [orden, id] of idsRecibidos.entries()) {
+      // eslint-disable-next-line no-await-in-loop
+      await imagenRepository.actualizarOrden(id, orden, client);
+    }
+  });
+  return imagenRepository.obtenerPorProducto(productoId);
 }
 
 async function marcarComoPrincipal(id) {
@@ -202,6 +222,7 @@ module.exports = {
   subirImagenes,
   actualizarColorNombre,
   actualizarOrden,
+  reordenarProducto,
   marcarComoPrincipal,
   eliminar,
 };

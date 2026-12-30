@@ -20,7 +20,7 @@ async function login({ correo, password }) {
   const token = jwt.sign(
     { id: administrador.id, correo: administrador.correo, rol: "admin" },
     envConfig.jwt.secret,
-    { expiresIn: envConfig.jwt.expiresIn }
+    { algorithm: "HS256", expiresIn: envConfig.jwt.expiresIn, issuer: "edwingraphics", audience: "admin" }
   );
 
   return {
